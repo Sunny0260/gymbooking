@@ -456,3 +456,106 @@ class StaticAssetsTests(TestCase):
         self.assertContains(resp, '<link rel="stylesheet" href="/static/bookings/css/site.css">')
         self.assertNotContains(resp, "<style>")  # стили не вшиты в страницу
         self.assertIsNotNone(finders.find("bookings/css/site.css"))
+
+
+class AjaxTests(TestCase):
+    """ЛЗ 11: действия без перезагрузки страницы. Заголовок X-Requested-With: fetch -> JSON."""
+
+    AJAX = {"HTTP_X_REQUESTED_WITH": "fetch"}
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user("boss", "b@example.com", "pass12345", is_staff=True)
+        cls.ivan = User.objects.create_user("ivan", "i@example.com", "pass12345")
+        cls.petr = User.objects.create_user("petr", "p@example.com", "pass12345")
+        cls.slot = make_slot(capacity=2)
+
+    def test_book_returns_json_with_new_free_places(self):
+        self.client.login(username="ivan", password="pass12345")
+        resp = self.client.post(reverse("book_slot", args=[self.slot.pk]), **self.AJAX)
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["slot"], {"id": self.slot.pk, "free": 1, "capacity": 2})
+        self.assertEqual(Booking.objects.filter(user=self.ivan).count(), 1)
+
+    def test_book_twice_is_reported_not_duplicated(self):
+        self.client.login(username="ivan", password="pass12345")
+        url = reverse("book_slot", args=[self.slot.pk])
+        self.client.post(url, **self.AJAX)
+        data = self.client.post(url, **self.AJAX).json()
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["level"], "warning")
+        self.assertEqual(Booking.objects.filter(user=self.ivan).count(), 1)
+
+    def test_ajax_does_not_leave_flash_messages_for_next_page(self):
+        self.client.login(username="ivan", password="pass12345")
+        self.client.post(reverse("book_slot", args=[self.slot.pk]), **self.AJAX)
+        self.assertNotContains(self.client.get(reverse("home")), 'class="messages"')
+
+    def test_without_header_it_still_redirects(self):
+        self.client.login(username="ivan", password="pass12345")
+        resp = self.client.post(reverse("book_slot", args=[self.slot.pk]))
+        self.assertRedirects(resp, reverse("home"))
+
+    def test_guest_ajax_booking_redirects_to_login(self):
+        resp = self.client.post(reverse("book_slot", args=[self.slot.pk]), **self.AJAX)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/login/", resp.url)
+
+    def test_cancel_returns_status(self):
+        booking = Booking.objects.create(user=self.ivan, slot=self.slot)
+        self.client.login(username="ivan", password="pass12345")
+        data = self.client.post(reverse("cancel_booking", args=[booking.pk]), **self.AJAX).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["booking"]["status"], "cancelled")
+        data = self.client.post(reverse("cancel_booking", args=[booking.pk]), **self.AJAX).json()
+        self.assertFalse(data["ok"])  # повторно отменить нельзя
+
+    def test_cannot_cancel_someone_elses_booking(self):
+        booking = Booking.objects.create(user=self.petr, slot=self.slot)
+        self.client.login(username="ivan", password="pass12345")
+        resp = self.client.post(reverse("cancel_booking", args=[booking.pk]), **self.AJAX)
+        self.assertEqual(resp.status_code, 404)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.PENDING)
+
+    def test_admin_status_change_json_and_invalid_status(self):
+        booking = Booking.objects.create(user=self.ivan, slot=self.slot)
+        self.client.login(username="boss", password="pass12345")
+        url = reverse("panel_booking_status", args=[booking.pk])
+        data = self.client.post(url, {"status": "confirmed"}, **self.AJAX).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["booking"]["label"], "Подтверждена")
+        resp = self.client.post(url, {"status": "hacked"}, **self.AJAX)
+        self.assertEqual(resp.status_code, 400)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.CONFIRMED)
+
+    def test_client_cannot_use_admin_ajax(self):
+        booking = Booking.objects.create(user=self.petr, slot=self.slot)
+        self.client.login(username="ivan", password="pass12345")
+        resp = self.client.post(reverse("panel_booking_status", args=[booking.pk]), {"status": "confirmed"}, **self.AJAX)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_cart_add_returns_count(self):
+        data = self.client.post(reverse("cart_add", args=[self.slot.pk]), **self.AJAX).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["cart_count"], 1)
+
+    def test_live_search_returns_fragment_only(self):
+        resp = self.client.get(reverse("search"), {"q": "тест"}, **self.AJAX)
+        self.assertContains(resp, "Найдено")
+        self.assertNotContains(resp, "<html")
+        self.assertNotContains(resp, "filter-bar")
+        full = self.client.get(reverse("search"), {"q": "тест"})
+        self.assertContains(full, "<html")
+        self.assertContains(full, "data-live-search")
+        self.assertContains(full, 'id="search-results"')
+
+    def test_ajax_markup_present(self):
+        self.client.login(username="ivan", password="pass12345")
+        page = self.client.get(reverse("schedule"))
+        self.assertContains(page, 'data-ajax="book"')
+        self.assertContains(page, 'data-slot="%d"' % self.slot.pk)
+        self.assertContains(page, "bookings/js/app.js")
