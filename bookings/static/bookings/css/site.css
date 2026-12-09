@@ -91,3 +91,4 @@ html[data-theme="dark"] main a.btn:not(.secondary) { color:#fff; }
 .toast.warning { background:#fef3c7; color:#92400e; }
 .counter { font-size:12px; margin:-4px 0 6px; }
 [aria-busy="true"] { opacity:.55; transition:opacity .15s; }
+[hidden] { display:none !important; }

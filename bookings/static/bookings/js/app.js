@@ -39,11 +39,10 @@
   }
 
   // ---------- отправка формы через fetch ----------
-  async function postForm(form, submitter) {
+  async function postForm(form, body) {
     const response = await fetch(form.action, {
       method: "POST",
-      // FormData уже содержит скрытое поле csrfmiddlewaretoken: CSRF-защита работает как обычно
-      body: new FormData(form, submitter),
+      body: body, // уже содержит скрытое поле csrfmiddlewaretoken: CSRF-защита работает как обычно
       headers: { "X-Requested-With": "fetch", Accept: "application/json" },
       credentials: "same-origin",
     });
@@ -127,11 +126,13 @@
     if (!kind || !handlers[kind]) return; // обычная форма: отправится как всегда
 
     event.preventDefault();
-    const submitter = event.submitter || null;
+    // Данные формы (включая нажатую кнопку name=status value=...) собираем ДО блокировки кнопок:
+    // отключённая кнопка в форму не попадает.
+    const body = new FormData(form, event.submitter || null);
     const buttons = form.querySelectorAll("button");
     buttons.forEach((button) => (button.disabled = true));
     try {
-      const data = await postForm(form, submitter);
+      const data = await postForm(form, body);
       toast(data.message, data.level);
       handlers[kind](form, data);
     } catch (error) {

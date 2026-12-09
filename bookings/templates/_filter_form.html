@@ -13,7 +13,7 @@
   {% endfor %}
   <div class="f-item f-buttons">
     <button class="btn" type="submit">Применить</button>
-    {% if form.has_filters %}<a class="btn secondary" href="{{ request.path }}">Сбросить</a>{% endif %}
+    {% if form.has_filters or live %}<a class="btn secondary" href="{{ request.path }}">Сбросить</a>{% endif %}
   </div>
 </form>
 {% if not hide_count %}<p class="muted">Найдено: <b>{{ total }}</b>{% if form.has_filters %} (применены условия поиска){% endif %}</p>{% endif %}
