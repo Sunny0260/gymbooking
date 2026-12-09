@@ -328,6 +328,12 @@ class ListingTests(TestCase):
         self.assertContains(resp, reverse("search"))
         self.assertContains(self.client.get(reverse("search")), 'class="filter-bar')
 
+    def test_search_results_are_flat_grid_with_date_in_card(self):
+        resp = self.client.get(reverse("search"))
+        self.assertFalse(resp.context["group_by_date"])
+        self.assertNotContains(resp, "<h2 style=\"font-size:18px")  # нет заголовков дней
+        self.assertContains(resp, self.box.date.strftime("%d.%m.%Y"))
+
     def test_search_is_case_insensitive_for_cyrillic(self):
         for query in ("йога", "ЙОГА", "Йога", "йо"):
             resp = self.client.get(reverse("search"), {"q": query})

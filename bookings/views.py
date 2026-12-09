@@ -127,7 +127,7 @@ def search_slots(request):
             "page_obj": page,
             "form": form,
             "total": page.paginator.count,
-            "group_by_date": form.current_sort == "date",  # заголовки дней только при сортировке по дате
+            "group_by_date": False,  # на странице поиска карточки идут сеткой, дата показана в самой карточке
             **_slot_card_context(request),
         },
     )
