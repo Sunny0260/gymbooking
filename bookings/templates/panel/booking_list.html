@@ -1,0 +1,31 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Заявки{% endblock %}
+{% block panel %}
+<h1>Заявки на бронирование</h1>
+{% include "_filter_form.html" %}
+<div class="table-wrap">
+<table>
+  <tr><th>Пользователь</th><th>Слот</th><th>Комментарий</th><th>Статус</th><th>Создана</th><th></th></tr>
+  {% for b in bookings %}
+  <tr>
+    <td>{{ b.user.username }}</td>
+    <td>{{ b.slot }}</td>
+    <td>{{ b.comment|default:"—" }}</td>
+    <td><span class="badge b-{{ b.status }}">{{ b.get_status_display }}</span></td>
+    <td>{{ b.created_at|date:"d.m.Y H:i" }}</td>
+    <td>
+      {% if b.status != "cancelled" %}
+      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}">{% csrf_token %}
+        {% if b.status != "confirmed" %}<button class="btn ok small" name="status" value="confirmed">Подтвердить</button>{% endif %}
+        {% if b.status != "rejected" %}<button class="btn danger small" name="status" value="rejected">Отклонить</button>{% endif %}
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="muted">{% if form.has_filters %}По этим условиям заявок нет.{% else %}Заявок нет.{% endif %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% include "_pagination.html" %}
+{% endblock %}

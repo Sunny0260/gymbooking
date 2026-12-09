@@ -1,0 +1,20 @@
+{# Список слотов + страницы. Нужны: slots, page_obj, group_by_date #}
+{% if group_by_date %}
+  {% regroup slots by date as days %}
+  {% for day in days %}
+    <h2 style="font-size:18px;margin:20px 0 10px">{{ day.grouper|date:"l, j E" }}</h2>
+    <div class="grid">
+      {% for slot in day.list %}{% include "bookings/_slot_card.html" %}{% endfor %}
+    </div>
+  {% empty %}
+    <div class="card muted">Ничего не найдено. Измените условия поиска или загляните позже.</div>
+  {% endfor %}
+{% else %}
+  <div class="grid">
+    {% for slot in slots %}{% include "bookings/_slot_card.html" %}
+    {% empty %}
+      <div class="card muted">Ничего не найдено. Измените условия поиска или загляните позже.</div>
+    {% endfor %}
+  </div>
+{% endif %}
+{% include "_pagination.html" %}

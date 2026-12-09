@@ -1,0 +1,30 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Расписание{% endblock %}
+{% block panel %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+  <h1 style="margin:0">Расписание</h1>
+  <a class="btn" href="{% url 'panel_slot_create' %}">+ Добавить слот</a>
+</div>
+{% include "_filter_form.html" %}
+<div class="table-wrap">
+<table>
+  <tr><th>Занятие</th><th>Дата</th><th>Время</th><th>Занято / мест</th><th>Запись</th><th></th></tr>
+  {% for s in slots %}
+  <tr>
+    <td>{{ s.title }}</td>
+    <td>{{ s.date|date:"d.m.Y" }}</td>
+    <td>{{ s.start_time|time:"H:i" }}–{{ s.end_time|time:"H:i" }}</td>
+    <td>{{ s.taken }} / {{ s.capacity }}</td>
+    <td>{% if s.is_active %}<span class="badge b-confirmed">открыта</span>{% else %}<span class="badge b-rejected">закрыта</span>{% endif %}</td>
+    <td>
+      <a class="btn secondary small" href="{% url 'panel_slot_edit' s.pk %}">Изменить</a>
+      <a class="btn danger small" href="{% url 'panel_slot_delete' s.pk %}">Удалить</a>
+    </td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="muted">{% if form.has_filters %}По этим условиям слотов нет.{% else %}Слотов пока нет.{% endif %}</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% include "_pagination.html" %}
+{% endblock %}

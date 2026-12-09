@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Расписание тренировок{% endblock %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <h1 style="margin:0">Расписание тренировок</h1>
+  <a class="btn" href="{% url 'search' %}">🔍 Поиск и фильтры</a>
+</div>
+{% include "bookings/_slot_list.html" %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Удаление слота{% endblock %}
+{% block panel %}
+<h1>Удалить слот?</h1>
+<div class="card" style="max-width:520px">
+  <p>{{ object }}</p>
+  <p class="muted">Вместе со слотом будут удалены все заявки на него.</p>
+  <form method="post">
+    {% csrf_token %}
+    <button class="btn danger" type="submit">Да, удалить</button>
+    <a class="btn secondary" href="{% url 'panel_slots' %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

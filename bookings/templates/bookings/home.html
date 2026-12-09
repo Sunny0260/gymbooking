@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Главная{% endblock %}
+{% block content %}
+<h1>Главное меню</h1>
+<p class="info-bar">
+  Посещений главной в этой сессии: <b>{{ visits }}</b>
+  {% if last_visit %} · Прошлый визит (из cookie): <b>{{ last_visit|date:"d.m.Y H:i" }}</b>{% else %} · Это ваш первый визит (cookie ещё не было){% endif %}
+</p>
+{% if not user.is_authenticated %}
+  <div class="card">Чтобы записаться, <a href="{% url 'login' %}">войдите</a> или <a href="{% url 'register' %}">зарегистрируйтесь</a>. Слоты можно выбирать и без входа.</div>
+{% endif %}
+
+<div class="tiles">
+  <a class="tile" href="{% url 'schedule' %}"><span class="ico">📅</span><b>Расписание тренировок</b><span class="muted">Все занятия по дням, постранично</span></a>
+  <a class="tile" href="{% url 'search' %}"><span class="ico">🔍</span><b>Поиск и фильтры</b><span class="muted">По названию, дате, времени суток, свободным местам</span></a>
+  <a class="tile" href="{% url 'my_bookings' %}"><span class="ico">🎫</span><b>Мои брони</b><span class="muted">Статусы заявок, отмена</span></a>
+  <a class="tile" href="{% url 'cart' %}"><span class="ico">🛒</span><b>Выбранные брони{% if cart_count %} ({{ cart_count }}){% endif %}</b><span class="muted">Слоты, отложенные на потом</span></a>
+  {% if user.is_staff %}
+  <a class="tile" href="{% url 'panel_dashboard' %}"><span class="ico">⚙️</span><b>Панель администратора</b><span class="muted">Расписание, заявки, пользователи</span></a>
+  {% endif %}
+</div>
+
+<div class="section-head">
+  <h2>Ближайшие тренировки</h2>
+  <a href="{% url 'schedule' %}">Всё расписание →</a>
+</div>
+<div class="grid">
+  {% for slot in upcoming %}{% include "bookings/_slot_card.html" %}
+  {% empty %}
+    <div class="card muted">Пока нет доступных слотов. Загляните позже.</div>
+  {% endfor %}
+</div>
+{% endblock %}

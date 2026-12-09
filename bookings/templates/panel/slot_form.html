@@ -1,0 +1,19 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Слот{% endblock %}
+{% block panel %}
+<h1>{% if object %}Редактирование слота{% else %}Новый слот{% endif %}</h1>
+<div class="card" style="max-width:520px">
+  <form method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div class="form-row">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}{{ field.errors }}
+      </div>
+    {% endfor %}
+    <button class="btn" type="submit">Сохранить</button>
+    <a class="btn secondary" href="{% url 'panel_slots' %}">Отмена</a>
+  </form>
+</div>
+{% endblock %}

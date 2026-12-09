@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Сессии и cookies{% endblock %}
+{% block content %}
+<h1>Сессии и cookies</h1>
+<p class="muted"><b>Cookie</b> хранится в браузере. <b>Сессия</b> хранится на сервере, а в браузере лежит только её номер (cookie <code>sessionid</code>).</p>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:18px">Сессия (на сервере)</h2>
+  <table>
+    <tr><th style="width:38%">Вход выполнен</th><td>{% if user.is_authenticated %}да ({{ user.username }}){% else %}нет, вы гость{% endif %}</td></tr>
+    <tr><th>Посещений главной страницы</th><td>{{ visits }}</td></tr>
+    <tr><th>Выбрано слотов</th><td>{{ cart_count }}</td></tr>
+    <tr><th>Заметка</th><td>{{ note|default:"—" }}</td></tr>
+    <tr><th>Сессия живёт</th><td>{{ expiry_text }}</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:18px">Cookies (в браузере)</h2>
+  <table>
+    <tr><th style="width:24%">Имя</th><th style="width:38%">Значение</th><th>Зачем</th></tr>
+    {% for name, value, hint in cookie_rows %}
+    <tr><td class="kv">{{ name }}</td><td class="kv">{{ value|default:"нет" }}</td><td>{{ hint }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted" style="margin-bottom:0">Посмотреть все cookies сайта можно в браузере: F12 → Application → Cookies.</p>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:18px">Попробуйте сами</h2>
+  <form method="post" action="{% url 'session_demo_action' %}">{% csrf_token %}
+    <div class="form-row">
+      <label for="note">Заметка (запишется и в сессию, и в cookie)</label>
+      <input type="text" id="note" name="note" maxlength="100" placeholder="Например: люблю йогу по вечерам" value="{{ note|default:'' }}">
+    </div>
+    <div class="actions">
+      <button class="btn" type="submit" name="action" value="set">Записать</button>
+      <button class="btn secondary" type="submit" name="action" value="clear">Удалить</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

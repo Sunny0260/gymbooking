@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Спортзал{% endblock %} — GymBook</title>
+  <style>
+    :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#6b7385; --primary:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --line:#e3e6ec; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    header { background:#111827; color:#fff; }
+    .bar { max-width:1000px; margin:0 auto; padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; }
+    .brand { font-weight:700; font-size:18px; color:#fff; text-decoration:none; margin-right:auto; }
+    nav a, nav button.link { color:#d1d5db; text-decoration:none; font-size:14px; background:none; border:0; cursor:pointer; padding:0; font-family:inherit; }
+    nav a:hover, nav button.link:hover { color:#fff; }
+    nav form { display:inline; }
+    main { max-width:1000px; margin:24px auto; padding:0 16px; }
+    h1 { margin:0 0 16px; font-size:24px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; }
+    .muted { color:var(--muted); font-size:14px; }
+    .btn { display:inline-block; padding:8px 14px; border-radius:8px; border:1px solid var(--primary); background:var(--primary); color:#fff; text-decoration:none; cursor:pointer; font-size:14px; font-family:inherit; }
+    .btn.secondary { background:#fff; color:var(--primary); }
+    .btn.danger { background:var(--bad); border-color:var(--bad); }
+    .btn.ok { background:var(--ok); border-color:var(--ok); }
+    .btn.small { padding:4px 10px; font-size:13px; }
+    .btn[disabled] { opacity:.5; cursor:not-allowed; }
+    .badge { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; }
+    .b-pending { background:#fef3c7; color:#92400e; }
+    .b-confirmed { background:#dcfce7; color:#166534; }
+    .b-rejected, .b-cancelled { background:#fee2e2; color:#991b1b; }
+    .b-info { background:#dbeafe; color:#1e40af; }
+    table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:14px; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:middle; }
+    th { background:#f9fafb; font-weight:600; }
+    .table-wrap { overflow-x:auto; }
+    form.inline { display:inline; }
+    .messages { list-style:none; padding:0; margin:0 0 16px; }
+    .messages li { padding:10px 14px; border-radius:8px; margin-bottom:8px; font-size:14px; }
+    .messages .success { background:#dcfce7; color:#166534; }
+    .messages .error { background:#fee2e2; color:#991b1b; }
+    .messages .warning { background:#fef3c7; color:#92400e; }
+    .messages .info { background:#dbeafe; color:#1e40af; }
+    .form-row { margin-bottom:12px; }
+    .form-row label { display:block; font-size:14px; margin-bottom:4px; font-weight:600; }
+    input[type=text], input[type=password], input[type=email], input[type=date], input[type=time], input[type=number] { width:100%; max-width:420px; padding:8px 10px; border:1px solid #c9ced8; border-radius:8px; font-size:14px; font-family:inherit; }
+    .errorlist { color:var(--bad); list-style:none; padding:0; margin:4px 0; font-size:13px; }
+    .helptext { color:var(--muted); font-size:12px; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+    .stat b { display:block; font-size:28px; }
+    .filters a { margin-right:8px; font-size:14px; }
+    .comment-input { width:100%; padding:6px 8px; border:1px solid #c9ced8; border-radius:8px; margin:8px 0; font-size:13px; font-family:inherit; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+    .actions form { margin:0; }
+    .kv { font-family: ui-monospace, Consolas, monospace; font-size:13px; word-break:break-all; }
+    .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px; margin-bottom:8px; }
+    .tile { display:block; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; text-decoration:none; color:inherit; }
+    .tile:hover { border-color:var(--primary); }
+    .tile b { display:block; font-size:17px; margin:6px 0 4px; }
+    .tile .ico { font-size:26px; }
+    .tile span.muted { display:block; }
+    .section-head { display:flex; justify-content:space-between; align-items:baseline; margin:22px 0 10px; }
+    .section-head h2 { font-size:19px; margin:0; }
+    .info-bar { font-size:13px; color:var(--muted); margin:-6px 0 14px; }
+    /* Поиск, фильтры, сортировка и страницы */
+    .filter-bar { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:8px; }
+    .filter-bar .f-item { min-width:150px; flex:1 1 150px; }
+    .filter-bar .f-item label { display:block; font-size:13px; font-weight:600; margin-bottom:4px; }
+    .filter-bar .f-item input[type=text], .filter-bar .f-item input[type=date], .filter-bar select { width:100%; max-width:none; padding:7px 9px; border:1px solid #c9ced8; border-radius:8px; font-size:14px; font-family:inherit; background:#fff; color:inherit; }
+    .filter-bar .f-check { display:flex; align-items:center; gap:6px; font-weight:400; padding-bottom:8px; }
+    .filter-bar .f-buttons { flex:0 0 auto; display:flex; gap:8px; }
+    .f-err input, .f-err select { border-color:var(--bad) !important; }
+    .f-error { color:var(--bad); font-size:12px; margin-top:3px; }
+    .pager { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:16px 0; font-size:14px; }
+    .pager a, .pager .current, .pager .gap { padding:5px 11px; border-radius:8px; border:1px solid var(--line); text-decoration:none; }
+    .pager a { color:var(--primary); }
+    .pager .current { background:var(--primary); border-color:var(--primary); color:#fff; font-weight:600; }
+    .pager .gap { border-color:transparent; }
+    html[data-theme="dark"] .filter-bar .f-item input[type=text], html[data-theme="dark"] .filter-bar .f-item input[type=date],
+    html[data-theme="dark"] .filter-bar select { background:#0f172a; color:var(--text); border-color:#475569; }
+    /* Тёмная тема: выбирается кнопкой в шапке и запоминается в cookie «theme» */
+    html[data-theme="dark"] { --bg:#0f172a; --card:#1e293b; --text:#e5e7eb; --muted:#94a3b8; --line:#334155; color-scheme: dark; }
+    html[data-theme="dark"] th { background:#273449; }
+    html[data-theme="dark"] .btn.secondary { background:transparent; color:#93c5fd; border-color:#93c5fd; }
+    html[data-theme="dark"] input[type=text], html[data-theme="dark"] input[type=password],
+    html[data-theme="dark"] input[type=email], html[data-theme="dark"] input[type=date],
+    html[data-theme="dark"] input[type=time], html[data-theme="dark"] input[type=number],
+    html[data-theme="dark"] .comment-input { background:#0f172a; color:var(--text); border-color:#475569; }
+    html[data-theme="dark"] main a { color:#93c5fd; }
+    html[data-theme="dark"] main a.btn:not(.secondary) { color:#fff; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="{% url 'home' %}">🏋️ GymBook</a>
+    <nav style="display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center">
+      <a href="{% url 'home' %}">Главная</a>
+      <a href="{% url 'schedule' %}">Расписание</a>
+      <a href="{% url 'search' %}">Поиск</a>
+      <a href="{% url 'cart' %}">Выбранные брони{% if cart_count %} ({{ cart_count }}){% endif %}</a>
+      <a href="{% url 'session_demo' %}">Сессии и cookies</a>
+      <form method="post" action="{% url 'set_theme' %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <input type="hidden" name="theme" value="{% if theme == 'dark' %}light{% else %}dark{% endif %}">
+        <button type="submit" class="link" title="Тема запоминается в cookie">{% if theme == 'dark' %}☀️ Светлая{% else %}🌙 Тёмная{% endif %}</button>
+      </form>
+      {% if user.is_authenticated %}
+        <a href="{% url 'my_bookings' %}">Мои брони</a>
+        {% if user.is_staff %}<a href="{% url 'panel_dashboard' %}">Панель администратора</a>{% endif %}
+        <span style="color:#9ca3af;font-size:14px">{{ user.get_short_name|default:user.username }}</span>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="link">Выйти</button></form>
+      {% else %}
+        <a href="{% url 'login' %}">Войти</a>
+        <a href="{% url 'register' %}">Регистрация</a>
+      {% endif %}
+    </nav>
+  </div>
+</header>
+<main>
+  {% if messages %}
+    <ul class="messages">
+      {% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

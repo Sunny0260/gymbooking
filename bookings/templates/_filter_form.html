@@ -1,0 +1,19 @@
+{# Панель поиска, фильтров и сортировки. Нужны переменные: form (форма фильтра), total (сколько найдено) #}
+<form method="get" class="filter-bar card">
+  {% for field in form %}
+    <div class="f-item{% if field.errors %} f-err{% endif %}">
+      {% if field.widget_type == "checkbox" %}
+        <label class="f-check">{{ field }} {{ field.label }}</label>
+      {% else %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+      {% endif %}
+      {% for error in field.errors %}<div class="f-error">{{ error }}</div>{% endfor %}
+    </div>
+  {% endfor %}
+  <div class="f-item f-buttons">
+    <button class="btn" type="submit">Применить</button>
+    {% if form.has_filters %}<a class="btn secondary" href="{{ request.path }}">Сбросить</a>{% endif %}
+  </div>
+</form>
+<p class="muted">Найдено: <b>{{ total }}</b>{% if form.has_filters %} (применены условия поиска){% endif %}</p>

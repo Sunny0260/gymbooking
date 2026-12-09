@@ -1,0 +1,31 @@
+{# Карточка слота на главной. Переменная: slot #}
+<div class="card">
+  <b>{{ slot.title }}</b>
+  <div>{% if not group_by_date %}{{ slot.date|date:"d.m.Y" }}, {% endif %}{{ slot.start_time|time:"H:i" }} – {{ slot.end_time|time:"H:i" }}</div>
+  <div class="muted">Свободно мест: {{ slot.free_places }} из {{ slot.capacity }}</div>
+  {% if slot.pk in my_ids %}
+    <p><span class="badge b-info">Вы записаны</span></p>
+  {% elif slot.free_places > 0 %}
+    {% if user.is_authenticated %}
+      <form method="post" action="{% url 'book_slot' slot.pk %}">
+        {% csrf_token %}
+        <input class="comment-input" type="text" name="comment" maxlength="200" placeholder="Комментарий (необязательно)">
+        <button class="btn" type="submit">Записаться</button>
+      </form>
+    {% endif %}
+    <div class="actions">
+      {% if slot.pk in cart_ids %}
+        <span class="badge b-info">Выбрано</span>
+        <a class="btn secondary small" href="{% url 'cart' %}">Открыть выбранные</a>
+      {% else %}
+        <form method="post" action="{% url 'cart_add' slot.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="btn secondary small" type="submit">Выбрать</button>
+        </form>
+      {% endif %}
+    </div>
+  {% else %}
+    <p><span class="badge b-rejected">Мест нет</span></p>
+  {% endif %}
+</div>

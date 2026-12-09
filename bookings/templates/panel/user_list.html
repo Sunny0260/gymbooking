@@ -1,0 +1,34 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block panel %}
+<h1>Пользователи</h1>
+{% include "_filter_form.html" %}
+<div class="table-wrap">
+<table>
+  <tr><th>Логин</th><th>Имя</th><th>Email</th><th>Роль</th><th>Активных броней</th><th>Статус</th><th></th></tr>
+  {% for u in users %}
+  <tr>
+    <td>{{ u.username }}</td>
+    <td>{{ u.first_name|default:"—" }}</td>
+    <td>{{ u.email|default:"—" }}</td>
+    <td>{% if u.is_superuser %}суперпользователь{% elif u.is_staff %}администратор{% else %}клиент{% endif %}</td>
+    <td>{{ u.active_bookings }}</td>
+    <td>{% if u.is_active %}<span class="badge b-confirmed">активен</span>{% else %}<span class="badge b-rejected">заблокирован</span>{% endif %}</td>
+    <td>
+      {% if u != request.user and not u.is_superuser %}
+        <form class="inline" method="post" action="{% url 'panel_user_toggle' u.pk %}">{% csrf_token %}
+          <button class="btn secondary small" type="submit">{% if u.is_active %}Заблокировать{% else %}Разблокировать{% endif %}</button>
+        </form>
+        <form class="inline" method="post" action="{% url 'panel_user_delete' u.pk %}" onsubmit="return confirm('Удалить пользователя {{ u.username|escapejs }}?')">{% csrf_token %}
+          <button class="btn danger small" type="submit">Удалить</button>
+        </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="7" class="muted">По этим условиям пользователей нет.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% include "_pagination.html" %}
+{% endblock %}

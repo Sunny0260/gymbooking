@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Поиск по расписанию{% endblock %}
+{% block content %}
+<h1>Поиск по расписанию</h1>
+<p><a href="{% url 'home' %}">← К расписанию</a></p>
+{% include "_filter_form.html" %}
+{% include "bookings/_slot_list.html" %}
+{% endblock %}

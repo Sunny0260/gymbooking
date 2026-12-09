@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="filters" style="margin-bottom:16px">
+  <a class="btn small secondary" href="{% url 'panel_dashboard' %}">Обзор</a>
+  <a class="btn small secondary" href="{% url 'panel_slots' %}">Расписание</a>
+  <a class="btn small secondary" href="{% url 'panel_bookings' %}">Заявки</a>
+  <a class="btn small secondary" href="{% url 'panel_users' %}">Пользователи</a>
+</div>
+{% block panel %}{% endblock %}
+{% endblock %}

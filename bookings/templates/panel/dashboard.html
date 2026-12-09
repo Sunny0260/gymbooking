@@ -1,0 +1,34 @@
+{% extends "panel/base_panel.html" %}
+{% block title %}Панель администратора{% endblock %}
+{% block panel %}
+<h1>Панель администратора</h1>
+<div class="stats">
+  <div class="card stat"><b>{{ slots_count }}</b><span class="muted">слотов в расписании</span></div>
+  <div class="card stat"><b>{{ pending_count }}</b><span class="muted">заявок ждут решения</span></div>
+  <div class="card stat"><b>{{ confirmed_count }}</b><span class="muted">подтверждённых броней</span></div>
+  <div class="card stat"><b>{{ users_count }}</b><span class="muted">пользователей</span></div>
+</div>
+<h2 style="font-size:18px">Новые заявки</h2>
+{% if latest_pending %}
+<div class="table-wrap">
+<table>
+  <tr><th>Пользователь</th><th>Слот</th><th></th></tr>
+  {% for b in latest_pending %}
+  <tr>
+    <td>{{ b.user.username }}</td>
+    <td>{{ b.slot }}</td>
+    <td>
+      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}">{% csrf_token %}
+        <input type="hidden" name="next" value="{% url 'panel_dashboard' %}">
+        <button class="btn ok small" name="status" value="confirmed">Подтвердить</button>
+        <button class="btn danger small" name="status" value="rejected">Отклонить</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% else %}
+  <div class="card muted">Новых заявок нет.</div>
+{% endif %}
+{% endblock %}

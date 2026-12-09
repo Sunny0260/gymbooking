@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Выбранные брони{% endblock %}
+{% block content %}
+<h1>Выбранные брони</h1>
+<p class="muted">Выбранные слоты хранятся в <b>сессии</b> на сервере: они остаются в списке при переходах между страницами и даже после входа в аккаунт.</p>
+{% if slots %}
+<div class="table-wrap">
+<table>
+  <tr><th>Занятие</th><th>Дата и время</th><th>Мест</th><th></th></tr>
+  {% for s in slots %}
+  <tr>
+    <td>{{ s.title }}</td>
+    <td>{{ s.date|date:"d.m.Y" }}, {{ s.start_time|time:"H:i" }}–{{ s.end_time|time:"H:i" }}</td>
+    <td>{% if not s.is_active or s.is_past %}<span class="badge b-rejected">недоступен</span>{% else %}{{ s.free_places }} из {{ s.capacity }}{% endif %}</td>
+    <td>
+      <form class="inline" method="post" action="{% url 'cart_remove' s.pk %}">{% csrf_token %}
+        <button class="btn danger small" type="submit">Убрать</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+<div class="actions">
+  {% if user.is_authenticated %}
+    <form method="post" action="{% url 'cart_checkout' %}">{% csrf_token %}
+      <button class="btn ok" type="submit">Оформить брони</button>
+    </form>
+  {% else %}
+    <a class="btn" href="{% url 'login' %}?next={% url 'cart' %}">Войдите, чтобы оформить</a>
+  {% endif %}
+  <form method="post" action="{% url 'cart_clear' %}">{% csrf_token %}
+    <button class="btn secondary" type="submit">Очистить список</button>
+  </form>
+</div>
+{% else %}
+  <div class="card muted">Выбранных броней нет. <a href="{% url 'home' %}">Выбрать время в расписании</a></div>
+{% endif %}
+{% endblock %}
