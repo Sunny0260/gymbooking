@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -759,3 +760,166 @@ class LoginThrottleTests(TestCase):
             self.attempt("wrong")
         resp = self.client.post(reverse("login"), {"username": "petr", "password": "pass12345"})
         self.assertEqual(resp.status_code, 302)
+
+
+class BusinessRuleEdgeTests(TestCase):
+    """ЛЗ 13: граничные случаи правил бронирования и фильтров."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user("boss", "b@example.com", "pass12345", is_staff=True)
+        cls.ivan = User.objects.create_user("ivan", "i@example.com", "pass12345")
+        today = timezone.localdate()
+        cls.past = make_slot(title="Вчера", date=today - timedelta(days=2))
+        cls.closed = make_slot(title="Закрыт", is_active=False)
+        cls.ok = make_slot(title="Открыт", capacity=1, start_time=time(11, 0), end_time=time(12, 0))
+
+    def login(self, name="ivan"):
+        self.client.login(username=name, password="pass12345")
+
+    def test_cannot_book_past_or_closed_slot(self):
+        self.login()
+        for slot in (self.past, self.closed):
+            self.client.post(reverse("book_slot", args=[slot.pk]))
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_cannot_book_missing_slot(self):
+        self.login()
+        self.assertEqual(self.client.post(reverse("book_slot", args=[99999])).status_code, 404)
+
+    def test_cancelled_booking_frees_place_and_allows_rebooking(self):
+        self.login()
+        self.client.post(reverse("book_slot", args=[self.ok.pk]))
+        booking = Booking.objects.get()
+        self.assertEqual(TimeSlot.objects.get(pk=self.ok.pk).free_places, 0)
+        self.client.post(reverse("cancel_booking", args=[booking.pk]))
+        self.assertEqual(TimeSlot.objects.get(pk=self.ok.pk).free_places, 1)
+        self.client.post(reverse("book_slot", args=[self.ok.pk]))
+        self.assertEqual(Booking.objects.filter(status=Booking.PENDING).count(), 1)
+
+    def test_rejected_booking_frees_place(self):
+        booking = Booking.objects.create(user=self.ivan, slot=self.ok)
+        self.login("boss")
+        self.client.post(reverse("panel_booking_status", args=[booking.pk]), {"status": "rejected"})
+        self.assertEqual(TimeSlot.objects.get(pk=self.ok.pk).free_places, 1)
+
+    def test_admin_cannot_change_cancelled_booking(self):
+        booking = Booking.objects.create(user=self.ivan, slot=self.ok, status=Booking.CANCELLED)
+        self.login("boss")
+        self.client.post(reverse("panel_booking_status", args=[booking.pk]), {"status": "confirmed"})
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.CANCELLED)
+
+    def test_cart_add_rules(self):
+        self.login()
+        add = lambda slot: self.client.post(reverse("cart_add", args=[slot.pk]), HTTP_X_REQUESTED_WITH="fetch").json()
+        self.assertEqual(add(self.past)["level"], "error")
+        self.assertEqual(add(self.closed)["level"], "error")
+        self.assertTrue(add(self.ok)["ok"])
+        self.assertEqual(add(self.ok)["level"], "info")  # уже выбран
+        Booking.objects.create(user=self.ivan, slot=self.closed)
+        self.client.post(reverse("cart_clear"))
+        Booking.objects.create(user=self.ivan, slot=self.ok)
+        self.assertEqual(add(self.ok)["level"], "warning")  # уже записан
+
+    def test_empty_checkout(self):
+        self.login()
+        resp = self.client.post(reverse("cart_checkout"), follow=True)
+        self.assertContains(resp, "Нет выбранных броней")
+
+    def test_checkout_reports_problems_per_slot(self):
+        self.login()
+        for slot in (self.ok,):
+            self.client.post(reverse("cart_add", args=[slot.pk]))
+        TimeSlot.objects.filter(pk=self.ok.pk).update(is_active=False)  # пока лежало в списке, слот закрыли
+        resp = self.client.post(reverse("cart_checkout"), follow=True)
+        self.assertContains(resp, "недоступен")
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_model_validation_messages(self):
+        from django.core.exceptions import ValidationError
+
+        slot = TimeSlot(title="X", date=timezone.localdate(), start_time=time(12, 0), end_time=time(11, 0), capacity=5)
+        with self.assertRaises(ValidationError):
+            slot.full_clean()
+        slot = TimeSlot(title="X", date=timezone.localdate(), start_time=time(10, 0), end_time=time(11, 0), capacity=0)
+        with self.assertRaises(ValidationError):
+            slot.clean()
+        booking = Booking.objects.create(user=self.ivan, slot=self.ok)
+        self.assertIn("ivan", str(booking))
+        self.assertIn("Открыт", str(self.ok))
+
+    def test_admin_slot_crud_flow(self):
+        self.login("boss")
+        data = {"title": "Танцы", "date": (timezone.localdate() + timedelta(days=3)).isoformat(),
+                "start_time": "09:00", "end_time": "10:00", "capacity": 8, "is_active": "on"}
+        self.client.post(reverse("panel_slot_create"), data)
+        slot = TimeSlot.objects.get(title="Танцы")
+        self.client.post(reverse("panel_slot_edit", args=[slot.pk]), {**data, "capacity": 9})
+        slot.refresh_from_db()
+        self.assertEqual(slot.capacity, 9)
+        bad = self.client.post(reverse("panel_slot_create"), {**data, "end_time": "08:00"})
+        self.assertContains(bad, "позже времени начала")
+        self.client.post(reverse("panel_slot_delete", args=[slot.pk]))
+        self.assertFalse(TimeSlot.objects.filter(pk=slot.pk).exists())
+
+    def test_admin_blocks_and_unblocks_and_deletes_user(self):
+        self.login("boss")
+        self.client.post(reverse("panel_user_toggle", args=[self.ivan.pk]))
+        self.assertFalse(User.objects.get(pk=self.ivan.pk).is_active)
+        self.client.post(reverse("panel_user_toggle", args=[self.ivan.pk]))
+        self.assertTrue(User.objects.get(pk=self.ivan.pk).is_active)
+        self.client.post(reverse("panel_user_delete", args=[self.ivan.pk]))
+        self.assertFalse(User.objects.filter(pk=self.ivan.pk).exists())
+
+    def test_panel_slot_state_filters(self):
+        self.login("boss")
+        url = reverse("panel_slots")
+        titles = lambda state: {s.title for s in self.client.get(url, {"state": state}).context["slots"]}
+        self.assertEqual(titles("past"), {"Вчера"})
+        self.assertNotIn("Вчера", titles("upcoming"))
+        self.assertEqual(titles("closed"), {"Закрыт"})
+
+    def test_booking_filters_by_slot_date_and_my_bookings_when(self):
+        Booking.objects.create(user=self.ivan, slot=self.past)
+        Booking.objects.create(user=self.ivan, slot=self.ok)
+        self.login("boss")
+        day = self.ok.date.isoformat()
+        resp = self.client.get(reverse("panel_bookings"), {"date_from": day, "date_to": day})
+        self.assertEqual(resp.context["total"], 1)
+        self.client.logout()
+        self.login()
+        self.assertEqual(self.client.get(reverse("my_bookings"), {"when": "past"}).context["total"], 1)
+        self.assertEqual(self.client.get(reverse("my_bookings"), {"when": "upcoming"}).context["total"], 1)
+
+    def test_session_demo_validation_and_clear(self):
+        resp = self.client.post(reverse("session_demo_action"), {"action": "set", "note": "  "}, follow=True)
+        self.assertContains(resp, "Введите текст заметки")
+        resp = self.client.post(reverse("session_demo_action"), {"action": "boom"}, follow=True)
+        self.assertContains(resp, "Неизвестное действие")
+        self.client.session  # создаём сессию без «запомнить меня»
+        self.client.post(reverse("login"), {"username": "ivan", "password": "pass12345"})
+        self.assertContains(self.client.get(reverse("session_demo")), "до закрытия браузера")
+
+
+class SeedCommandTests(TestCase):
+    def test_seed_creates_admin_and_varied_schedule_and_is_idempotent(self):
+        from django.core.management import call_command
+
+        call_command("seed_demo", stdout=StringIO())
+        self.assertTrue(User.objects.get(username="admin").is_superuser)
+        count = TimeSlot.objects.count()
+        self.assertGreaterEqual(count, 60)
+        self.assertGreaterEqual(TimeSlot.objects.values("title").distinct().count(), 6)
+        call_command("seed_demo", stdout=StringIO())
+        self.assertEqual(TimeSlot.objects.count(), count)  # повторный запуск ничего не дублирует
+
+    def test_reset_recreates_schedule_and_removes_old_bookings(self):
+        from django.core.management import call_command
+
+        call_command("seed_demo", stdout=StringIO())
+        user = User.objects.create_user("ivan", "i@e.com", "pass12345")
+        Booking.objects.create(user=user, slot=TimeSlot.objects.first())
+        call_command("seed_demo", reset=True, stdout=StringIO())
+        self.assertEqual(Booking.objects.count(), 0)
+        self.assertGreaterEqual(TimeSlot.objects.count(), 60)
