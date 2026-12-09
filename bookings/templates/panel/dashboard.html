@@ -18,7 +18,7 @@
     <td>{{ b.user.username }}</td>
     <td>{{ b.slot }}</td>
     <td>
-      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}">{% csrf_token %}
+      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}" data-ajax="status" data-remove-row>{% csrf_token %}
         <input type="hidden" name="next" value="{% url 'panel_dashboard' %}">
         <button class="btn ok small" name="status" value="confirmed">Подтвердить</button>
         <button class="btn danger small" name="status" value="rejected">Отклонить</button>

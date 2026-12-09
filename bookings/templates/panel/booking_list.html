@@ -11,13 +11,13 @@
     <td>{{ b.user.username }}</td>
     <td>{{ b.slot }}</td>
     <td>{{ b.comment|default:"—" }}</td>
-    <td><span class="badge b-{{ b.status }}">{{ b.get_status_display }}</span></td>
+    <td><span class="badge js-status b-{{ b.status }}">{{ b.get_status_display }}</span></td>
     <td>{{ b.created_at|date:"d.m.Y H:i" }}</td>
     <td>
       {% if b.status != "cancelled" %}
-      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}">{% csrf_token %}
-        {% if b.status != "confirmed" %}<button class="btn ok small" name="status" value="confirmed">Подтвердить</button>{% endif %}
-        {% if b.status != "rejected" %}<button class="btn danger small" name="status" value="rejected">Отклонить</button>{% endif %}
+      <form class="inline" method="post" action="{% url 'panel_booking_status' b.pk %}" data-ajax="status">{% csrf_token %}
+        <button class="btn ok small" name="status" value="confirmed"{% if b.status == "confirmed" %} hidden{% endif %}>Подтвердить</button>
+        <button class="btn danger small" name="status" value="rejected"{% if b.status == "rejected" %} hidden{% endif %}>Отклонить</button>
       </form>
       {% endif %}
     </td>

@@ -19,7 +19,7 @@
         <form class="inline" method="post" action="{% url 'panel_user_toggle' u.pk %}">{% csrf_token %}
           <button class="btn secondary small" type="submit">{% if u.is_active %}Заблокировать{% else %}Разблокировать{% endif %}</button>
         </form>
-        <form class="inline" method="post" action="{% url 'panel_user_delete' u.pk %}" onsubmit="return confirm('Удалить пользователя {{ u.username|escapejs }}?')">{% csrf_token %}
+        <form class="inline" method="post" action="{% url 'panel_user_delete' u.pk %}" data-confirm="Удалить пользователя {{ u.username }}?">{% csrf_token %}
           <button class="btn danger small" type="submit">Удалить</button>
         </form>
       {% endif %}
