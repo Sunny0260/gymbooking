@@ -446,3 +446,13 @@ class ListingTests(TestCase):
         self.assertEqual(self.client.get(url, {"q": "иван"}).context["total"], 1)  # поиск по имени
         resp = self.client.get(url, {"sort": "bookings"})
         self.assertEqual(resp.context["users"][0].username, "ivan")
+
+
+class StaticAssetsTests(TestCase):
+    def test_css_is_linked_from_static_and_served(self):
+        from django.contrib.staticfiles import finders
+
+        resp = self.client.get(reverse("home"))
+        self.assertContains(resp, '<link rel="stylesheet" href="/static/bookings/css/site.css">')
+        self.assertNotContains(resp, "<style>")  # стили не вшиты в страницу
+        self.assertIsNotNone(finders.find("bookings/css/site.css"))
