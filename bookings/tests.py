@@ -559,3 +559,203 @@ class AjaxTests(TestCase):
         self.assertContains(page, 'data-ajax="book"')
         self.assertContains(page, 'data-slot="%d"' % self.slot.pk)
         self.assertContains(page, "bookings/js/app.js")
+
+
+class SecurityTests(TestCase):
+    """ЛЗ 12: проверка защитных механизмов на типичных атаках."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user("boss", "b@example.com", "pass12345", is_staff=True)
+        cls.ivan = User.objects.create_user("ivan", "i@example.com", "pass12345")
+        cls.petr = User.objects.create_user("petr", "p@example.com", "pass12345")
+        cls.slot = make_slot(capacity=5)
+
+    # --- XSS: пользовательский ввод экранируется ---
+    def test_xss_in_comment_is_escaped_in_admin_list(self):
+        Booking.objects.create(user=self.ivan, slot=self.slot, comment="<script>alert(1)</script>")
+        self.client.login(username="boss", password="pass12345")
+        resp = self.client.get(reverse("panel_bookings"))
+        self.assertNotContains(resp, "<script>alert(1)</script>")
+        self.assertContains(resp, "&lt;script&gt;alert(1)&lt;/script&gt;")
+
+    def test_xss_in_slot_title_is_escaped_everywhere(self):
+        evil = make_slot(title='"><img src=x onerror=alert(1)>', start_time=time(15, 0), end_time=time(16, 0))
+        self.client.login(username="ivan", password="pass12345")
+        Booking.objects.create(user=self.ivan, slot=evil)
+        for name in ("home", "schedule", "search", "my_bookings"):
+            html = self.client.get(reverse(name)).content.decode()
+            self.assertNotIn("<img src=x", html, name)
+            self.assertNotIn('"><img', html, name)  # не ломает атрибуты (data-confirm и др.)
+
+    def test_xss_in_username_is_escaped_in_user_list(self):
+        User.objects.create_user("<b>hack</b>", "h@example.com", "pass12345")
+        self.client.login(username="boss", password="pass12345")
+        self.assertNotContains(self.client.get(reverse("panel_users")), "<b>hack</b>")
+
+    def test_xss_in_search_query_is_escaped(self):
+        resp = self.client.get(reverse("search"), {"q": "<script>alert(1)</script>"})
+        self.assertNotContains(resp, "<script>alert(1)</script>")
+
+    # --- SQL-инъекции: ORM параметризует запросы, сортировка из белого списка ---
+    def test_sql_injection_payloads_are_harmless(self):
+        payloads = ["' OR '1'='1", "'; DROP TABLE bookings_timeslot; --", "%' UNION SELECT 1 --"]
+        for payload in payloads:
+            for name, param in (("search", "q"), ("panel_bookings", "q"), ("panel_users", "q")):
+                if name != "search":
+                    self.client.login(username="boss", password="pass12345")
+                resp = self.client.get(reverse(name), {param: payload, "sort": payload})
+                self.assertEqual(resp.status_code, 200, (name, payload))
+        self.assertEqual(TimeSlot.objects.filter(pk=self.slot.pk).count(), 1)  # таблица на месте
+
+    # --- CSRF ---
+    def test_post_without_csrf_token_is_rejected(self):
+        from django.test import Client
+
+        client = Client(enforce_csrf_checks=True)
+        client.login(username="ivan", password="pass12345")
+        for url in (reverse("book_slot", args=[self.slot.pk]), reverse("cart_add", args=[self.slot.pk]),
+                    reverse("set_theme"), reverse("logout")):
+            self.assertEqual(client.post(url).status_code, 403, url)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_forms_contain_csrf_token(self):
+        self.client.login(username="ivan", password="pass12345")
+        self.assertContains(self.client.get(reverse("schedule")), "csrfmiddlewaretoken")
+
+    # --- Контроль доступа и роли ---
+    def test_state_changing_urls_reject_get(self):
+        self.client.login(username="boss", password="pass12345")
+        booking = Booking.objects.create(user=self.ivan, slot=self.slot)
+        for url in (reverse("book_slot", args=[self.slot.pk]), reverse("cancel_booking", args=[booking.pk]),
+                    reverse("panel_booking_status", args=[booking.pk]), reverse("cart_checkout"),
+                    reverse("panel_user_delete", args=[self.petr.pk]), reverse("panel_user_toggle", args=[self.petr.pk])):
+            self.assertEqual(self.client.get(url).status_code, 405, url)
+
+    def test_anonymous_is_redirected_from_private_pages(self):
+        for name in ("my_bookings", "panel_dashboard", "panel_slots", "panel_bookings", "panel_users", "panel_slot_create"):
+            resp = self.client.get(reverse(name))
+            self.assertEqual(resp.status_code, 302, name)
+            self.assertIn("/login/", resp.url)
+
+    def test_client_cannot_use_any_admin_action(self):
+        self.client.login(username="ivan", password="pass12345")
+        booking = Booking.objects.create(user=self.petr, slot=self.slot)
+        attempts = [
+            ("post", reverse("panel_user_delete", args=[self.petr.pk])),
+            ("post", reverse("panel_user_toggle", args=[self.petr.pk])),
+            ("post", reverse("panel_booking_status", args=[booking.pk])),
+            ("get", reverse("panel_slot_edit", args=[self.slot.pk])),
+            ("post", reverse("panel_slot_delete", args=[self.slot.pk])),
+            ("post", reverse("panel_slot_create")),
+        ]
+        for method, url in attempts:
+            self.assertEqual(getattr(self.client, method)(url).status_code, 403, url)
+        self.assertTrue(User.objects.filter(pk=self.petr.pk).exists())
+        self.assertTrue(TimeSlot.objects.filter(pk=self.slot.pk).exists())
+
+    def test_admin_cannot_delete_or_block_self_or_superuser(self):
+        root = User.objects.create_superuser("root", "r@example.com", "pass12345")
+        self.client.login(username="boss", password="pass12345")
+        self.client.post(reverse("panel_user_delete", args=[self.admin.pk]))
+        self.client.post(reverse("panel_user_delete", args=[root.pk]))
+        self.client.post(reverse("panel_user_toggle", args=[root.pk]))
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+        self.assertTrue(User.objects.get(pk=root.pk).is_active)
+
+    def test_blocked_user_loses_access_immediately(self):
+        self.client.login(username="ivan", password="pass12345")
+        self.assertEqual(self.client.get(reverse("my_bookings")).status_code, 200)
+        User.objects.filter(pk=self.ivan.pk).update(is_active=False)
+        self.assertEqual(self.client.get(reverse("my_bookings")).status_code, 302)
+        self.assertFalse(self.client.login(username="ivan", password="pass12345"))
+
+    def test_open_redirect_is_blocked(self):
+        resp = self.client.post(reverse("set_theme"), {"theme": "dark", "next": "https://evil.example.com/"})
+        self.assertEqual(resp.url, reverse("home"))
+        resp = self.client.post(reverse("login"), {"username": "ivan", "password": "pass12345", "next": "//evil.example.com"})
+        self.assertNotIn("evil", resp.url)
+
+    # --- Заголовки и настройки ---
+    def test_security_headers_present(self):
+        resp = self.client.get(reverse("home"))
+        csp = resp.headers["Content-Security-Policy"]
+        for part in ("default-src 'self'", "script-src 'self'", "frame-ancestors 'none'", "object-src 'none'"):
+            self.assertIn(part, csp)
+        self.assertEqual(resp.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(resp.headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("Permissions-Policy", resp.headers)
+
+    def test_pages_have_no_inline_scripts_or_handlers(self):
+        import re
+
+        self.client.login(username="boss", password="pass12345")
+        Booking.objects.create(user=self.ivan, slot=self.slot)
+        for name in ("home", "schedule", "search", "my_bookings", "panel_dashboard", "panel_slots",
+                     "panel_bookings", "panel_users", "session_demo", "login", "register"):
+            html = self.client.get(reverse(name)).content.decode()
+            self.assertFalse(re.search(r"<script(?![^>]*\bsrc=)", html), name)  # только внешние скрипты
+            self.assertFalse(re.search(r"\bon[a-z]+=\"", html), name)           # нет onclick/onsubmit
+
+    def test_session_and_csrf_cookie_flags(self):
+        from django.conf import settings
+
+        self.assertTrue(settings.SESSION_COOKIE_HTTPONLY)
+        self.assertTrue(settings.CSRF_COOKIE_HTTPONLY)
+        self.assertEqual(settings.SESSION_COOKIE_SAMESITE, "Lax")
+
+    def test_registration_password_rules_and_help_markup(self):
+        resp = self.client.get(reverse("register"))
+        self.assertContains(resp, "<ul>")  # подсказки о пароле выводятся как список, а не как текст с тегами
+        resp = self.client.post(reverse("register"), {
+            "username": "weak", "first_name": "W", "email": "w@example.com",
+            "password1": "12345678", "password2": "12345678",
+        })
+        self.assertFalse(User.objects.filter(username="weak").exists())
+
+    def test_duplicate_email_rejected_case_insensitively(self):
+        resp = self.client.post(reverse("register"), {
+            "username": "newbie", "first_name": "N", "email": "I@EXAMPLE.com",
+            "password1": "StrongPass!2026", "password2": "StrongPass!2026",
+        })
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+        self.assertContains(resp, "уже зарегистрирован")
+
+    def test_comment_length_is_limited_on_server(self):
+        self.client.login(username="ivan", password="pass12345")
+        self.client.post(reverse("book_slot", args=[self.slot.pk]), {"comment": "x" * 5000})
+        self.assertEqual(len(Booking.objects.get().comment), 200)
+
+
+class LoginThrottleTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user("ivan", "i@example.com", "pass12345")
+
+    def attempt(self, password):
+        return self.client.post(reverse("login"), {"username": "ivan", "password": password})
+
+    def test_lockout_after_too_many_failures_even_with_correct_password(self):
+        for _ in range(5):
+            self.assertEqual(self.attempt("wrong").status_code, 200)
+        resp = self.attempt("pass12345")  # верный пароль, но вход уже закрыт
+        self.assertEqual(resp.status_code, 429)
+        self.assertContains(resp, "Слишком много", status_code=429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_success_resets_counter(self):
+        for _ in range(3):
+            self.attempt("wrong")
+        self.assertEqual(self.attempt("pass12345").status_code, 302)
+        self.client.logout()
+        for _ in range(4):
+            self.assertEqual(self.attempt("wrong").status_code, 200)  # счётчик начался заново
+
+    def test_other_username_is_not_locked(self):
+        User.objects.create_user("petr", "p@example.com", "pass12345")
+        for _ in range(5):
+            self.attempt("wrong")
+        resp = self.client.post(reverse("login"), {"username": "petr", "password": "pass12345"})
+        self.assertEqual(resp.status_code, 302)
