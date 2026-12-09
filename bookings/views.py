@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
@@ -42,6 +43,12 @@ def staff_required(view):
         return view(request, *args, **kwargs)
 
     return wrapper
+
+
+def wants_json(request):
+    """AJAX-запрос: наш JavaScript (static/bookings/js/app.js) добавляет этот заголовок.
+    Обычная отправка формы без JavaScript его не содержит и получает редирект, как раньше."""
+    return request.headers.get("X-Requested-With") == "fetch"
 
 
 class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
@@ -119,9 +126,11 @@ def search_slots(request):
     """Страница поиска: поиск, фильтры и сортировка расписания."""
     form = PublicSlotFilterForm(request.GET)
     page = paginate(request, form.apply(_open_slots(timezone.localtime())), per_page=12)
+    # «Живой поиск»: JavaScript запрашивает только блок с результатами, без шапки и формы
+    template = "bookings/_search_results.html" if wants_json(request) else "bookings/search.html"
     return render(
         request,
-        "bookings/search.html",
+        template,
         {
             "slots": page,
             "page_obj": page,
@@ -157,6 +166,12 @@ def register(request):
 def book_slot(request, pk):
     get_object_or_404(TimeSlot, pk=pk)
     level, text = _try_book(request.user, pk, request.POST.get("comment", ""))
+    if wants_json(request):
+        slot = annotate_slots(TimeSlot.objects.filter(pk=pk)).first()
+        return JsonResponse({
+            "ok": level == "success", "level": level, "message": text,
+            "slot": {"id": pk, "free": slot.free_places, "capacity": slot.capacity},
+        })
     messages.add_message(request, getattr(messages, level.upper()), text)
     return redirect("home")
 
@@ -199,9 +214,15 @@ def cancel_booking(request, pk):
     if booking.is_active:
         booking.status = Booking.CANCELLED
         booking.save(update_fields=["status"])
-        messages.success(request, "Бронирование отменено.")
+        level, text = "success", "Бронирование отменено."
     else:
-        messages.warning(request, "Эту бронь уже нельзя отменить.")
+        level, text = "warning", "Эту бронь уже нельзя отменить."
+    if wants_json(request):
+        return JsonResponse({
+            "ok": level == "success", "level": level, "message": text,
+            "booking": {"id": booking.pk, "status": booking.status, "label": booking.get_status_display()},
+        })
+    messages.add_message(request, getattr(messages, level.upper()), text)
     return redirect("my_bookings")
 
 
@@ -279,13 +300,19 @@ def panel_booking_status(request, pk):
     booking = get_object_or_404(Booking, pk=pk)
     new_status = request.POST.get("status")
     if new_status not in (Booking.CONFIRMED, Booking.REJECTED):
-        messages.error(request, "Недопустимый статус.")
+        level, text = "error", "Недопустимый статус."
     elif booking.status == Booking.CANCELLED:
-        messages.warning(request, "Заявка уже отменена пользователем.")
+        level, text = "warning", "Заявка уже отменена пользователем."
     else:
         booking.status = new_status
         booking.save(update_fields=["status"])
-        messages.success(request, f"Статус заявки: {booking.get_status_display().lower()}.")
+        level, text = "success", f"Статус заявки: {booking.get_status_display().lower()}."
+    if wants_json(request):
+        return JsonResponse({
+            "ok": level == "success", "level": level, "message": text,
+            "booking": {"id": booking.pk, "status": booking.status, "label": booking.get_status_display()},
+        }, status=400 if level == "error" else 200)
+    messages.add_message(request, getattr(messages, level.upper()), text)
     return redirect(safe_next(request, "panel_bookings"))
 
 
@@ -361,17 +388,23 @@ def cart_add(request, pk):
     slot = get_object_or_404(TimeSlot, pk=pk)
     cart = get_cart(request)
     if not slot.is_active or slot.is_past:
-        messages.error(request, "Этот слот недоступен для записи.")
+        level, text = "error", "Этот слот недоступен для записи."
     elif slot.pk in cart:
-        messages.info(request, "Слот уже выбран.")
+        level, text = "info", "Слот уже выбран."
     elif request.user.is_authenticated and Booking.objects.filter(
         user=request.user, slot=slot, status__in=Booking.ACTIVE_STATUSES
     ).exists():
-        messages.warning(request, "Вы уже записаны на это занятие.")
+        level, text = "warning", "Вы уже записаны на это занятие."
     else:
         # Присваиваем НОВЫЙ список: так Django замечает, что сессию нужно сохранить.
         request.session[CART_KEY] = cart + [slot.pk]
-        messages.success(request, f"Слот выбран: {slot}.")
+        level, text = "success", f"Слот выбран: {slot}."
+    if wants_json(request):
+        return JsonResponse({
+            "ok": level in ("success", "info"), "level": level, "message": text,
+            "cart_count": len(get_cart(request)),
+        })
+    messages.add_message(request, getattr(messages, level.upper()), text)
     return redirect(safe_next(request))
 
 

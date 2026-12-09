@@ -11,11 +11,11 @@
   <tr>
     <td>{{ b.slot.title }}</td>
     <td>{{ b.slot.date|date:"d.m.Y" }}, {{ b.slot.start_time|time:"H:i" }}–{{ b.slot.end_time|time:"H:i" }}</td>
-    <td><span class="badge b-{{ b.status }}">{{ b.get_status_display }}</span></td>
+    <td><span class="badge js-status b-{{ b.status }}">{{ b.get_status_display }}</span></td>
     <td>{{ b.comment|default:"—" }}</td>
     <td>
       {% if b.is_active %}
-      <form class="inline" method="post" action="{% url 'cancel_booking' b.pk %}">{% csrf_token %}
+      <form class="inline" method="post" action="{% url 'cancel_booking' b.pk %}" data-ajax="cancel" data-confirm="Отменить бронь «{{ b.slot.title }}»?">{% csrf_token %}
         <button class="btn danger small" type="submit">Отменить</button>
       </form>
       {% endif %}

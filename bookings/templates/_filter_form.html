@@ -1,5 +1,5 @@
 {# Панель поиска, фильтров и сортировки. Нужны переменные: form (форма фильтра), total (сколько найдено) #}
-<form method="get" class="filter-bar card">
+<form method="get" class="filter-bar card"{% if live %} data-live-search{% endif %}>
   {% for field in form %}
     <div class="f-item{% if field.errors %} f-err{% endif %}">
       {% if field.widget_type == "checkbox" %}
@@ -16,4 +16,4 @@
     {% if form.has_filters %}<a class="btn secondary" href="{{ request.path }}">Сбросить</a>{% endif %}
   </div>
 </form>
-<p class="muted">Найдено: <b>{{ total }}</b>{% if form.has_filters %} (применены условия поиска){% endif %}</p>
+{% if not hide_count %}<p class="muted">Найдено: <b>{{ total }}</b>{% if form.has_filters %} (применены условия поиска){% endif %}</p>{% endif %}

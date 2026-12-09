@@ -3,6 +3,8 @@
 {% block content %}
 <h1>Поиск по расписанию</h1>
 <p><a href="{% url 'home' %}">← К расписанию</a></p>
-{% include "_filter_form.html" %}
-{% include "bookings/_slot_list.html" %}
+{% include "_filter_form.html" with live=True hide_count=True %}
+<div id="search-results" aria-live="polite">
+  {% include "bookings/_search_results.html" %}
+</div>
 {% endblock %}

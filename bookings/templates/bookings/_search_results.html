@@ -1,0 +1,3 @@
+{# Блок результатов поиска: его же возвращает сервер на AJAX-запрос «живого поиска» #}
+<p class="muted" id="found-count">Найдено: <b>{{ total }}</b>{% if form.has_filters %} (применены условия поиска){% endif %}</p>
+{% include "bookings/_slot_list.html" %}
