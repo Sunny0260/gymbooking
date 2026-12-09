@@ -22,6 +22,7 @@ from .filters import (
     UserFilterForm, annotate_slots,
 )
 from .forms import RegisterForm, RememberLoginForm, SlotForm
+from . import throttle
 from .listing import paginate
 from .models import Booking, TimeSlot
 from .prefs import (
@@ -372,7 +373,21 @@ class RememberLoginView(LoginView):
 
     authentication_form = RememberLoginForm
 
+    def post(self, request, *args, **kwargs):
+        # Защита от подбора пароля: после нескольких неудач вход временно закрыт
+        username = request.POST.get("username", "")
+        if throttle.is_locked(request, username):
+            # пароль даже не проверяем: ответ одинаков, правильный он или нет
+            messages.error(request, "Слишком много неудачных попыток входа. Подождите несколько минут.")
+            return self.render_to_response(self.get_context_data(form=self.get_form_class()(request)), status=429)
+        return super().post(request, *args, **kwargs)
+
+    def form_invalid(self, form):
+        throttle.register_failure(self.request, self.request.POST.get("username", ""))
+        return super().form_invalid(form)
+
     def form_valid(self, form):
+        throttle.reset(self.request, self.request.POST.get("username", ""))
         response = super().form_valid(form)  # здесь пользователь входит, создаётся сессия
         if form.cleaned_data.get("remember_me"):
             self.request.session.set_expiry(REMEMBER_ME_AGE)
