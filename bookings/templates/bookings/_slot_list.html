@@ -1,4 +1,4 @@
-{# Список слотов + страницы. Нужны: slots, page_obj, group_by_date #}
+{# СПИСОК СЛОТОВ + СТРАНИЦЫ. regroup объединяет слоты по дате (нужен queryset, отсортированный по дате); group_by_date=False — плоская сетка (результаты поиска). #}
 {% if group_by_date %}
   {% regroup slots by date as days %}
   {% for day in days %}

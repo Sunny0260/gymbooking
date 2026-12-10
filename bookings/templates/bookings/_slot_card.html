@@ -1,4 +1,4 @@
-{# Карточка слота на главной. Переменная: slot #}
+{# КАРТОЧКА СЛОТА (include в главной, расписании и поиске). Атрибуты data-slot, .js-free, .js-actions — «якоря» для app.js: по ним скрипт находит, что обновить после ответа сервера. Три состояния: «Вы записаны» / кнопки записи / «Мест нет». #}
 <div class="card" data-slot="{{ slot.pk }}">
   <b>{{ slot.title }}</b>
   <div>{% if not group_by_date %}{{ slot.date|date:"d.m.Y" }}, {% endif %}{{ slot.start_time|time:"H:i" }} – {{ slot.end_time|time:"H:i" }}</div>

@@ -8,6 +8,10 @@ from bookings.models import TimeSlot
 
 
 class Command(BaseCommand):
+    """Своя команда manage.py (ЛЗ 15): python manage.py seed_demo [--reset].
+    Создаёт администратора и демо-расписание, чтобы проект можно было сразу показать.
+    Повторный запуск ничего не дублирует (get_or_create)."""
+
     help = "Создаёт администратора (admin / admin12345) и демо-расписание на 14 дней."
 
     def add_arguments(self, parser):
@@ -35,7 +39,8 @@ class Command(BaseCommand):
             ("Зумба", time(18, 30), time(19, 30), 20),
             ("Силовая тренировка", time(19, 30), time(21, 0), 14),
         ]
-        # 14 дней, по 5 занятий в день; набор сдвигается, чтобы дни отличались
+        # 14 дней, по 5 занятий в день; набор сдвигается, чтобы дни отличались.
+        # get_or_create: если такой слот уже есть, второй раз не создаём.
         for offset in range(14):
             day = today + timedelta(days=offset)
             for i in range(5):

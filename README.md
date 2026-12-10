@@ -36,27 +36,10 @@ python manage.py runserver
 
 Пересоздать демо-расписание: `python manage.py seed_demo --reset` (старые слоты и заявки на них удалятся).
 
-## Конфигурация
-
-Настройки берутся из переменных окружения или файла `.env` (образец — `.env.example`).
-
-| Переменная | Значение по умолчанию | Назначение |
-|---|---|---|
-| `DJANGO_DEBUG` | `1` | `0` — боевой режим (защищённые cookie, HTTPS, HSTS) |
-| `DJANGO_SECRET_KEY` | — | обязателен при `DJANGO_DEBUG=0` |
-| `DJANGO_ALLOWED_HOSTS` | `127.0.0.1,localhost` | допустимые адреса сайта |
-| `DJANGO_SSL_REDIRECT` | `1` | только при `DEBUG=0` |
-| `DJANGO_BEHIND_PROXY` | `0` | `1`, если перед Django стоит прокси с `X-Forwarded-Proto` |
-
-Проверка боевых настроек: `python manage.py check --deploy`.
-
 ## Тесты
 
 ```bash
-python manage.py test                       # 102 теста
-pip install -r requirements-dev.txt
-coverage run --source=bookings,config manage.py test
-coverage report --omit="*/migrations/*,*/tests.py"      # покрытие около 97 %
+python manage.py test                       # автотесты
 ```
 
 Тесты охватывают пользовательские сценарии (регистрация, запись, отмена), правила бронирования, роли и доступ, сессии и cookies, поиск/фильтры/сортировку/пагинацию, AJAX-ответы, защиту от XSS/SQL-инъекций/CSRF, блокировку перебора пароля, команду `seed_demo`.
@@ -75,10 +58,10 @@ coverage report --omit="*/migrations/*,*/tests.py"      # покрытие ок�
 | 9 | Динамические компоненты и события | `static/bookings/js/app.js`: счётчик символов, подтверждения, уведомления |
 | 10 | Отображение, поиск, фильтрация, сортировка, пагинация | `filters.py`, `listing.py`, `/schedule/`, `/search/`, списки панели |
 | 11 | Fetch/AJAX без перезагрузки | `app.js` + JSON-ответы в `views.py` (`wants_json`), живой поиск |
-| 12 | Безопасность | `SECURITY.md`, `middleware.py` (CSP), `throttle.py`, `settings.py` |
-| 13 | Тестирование | `bookings/tests.py`, покрытие ~97 % |
+| 12 | Безопасность | CSRF-токены, ORM против SQL-инъекций, экранирование шаблонов, проверка прав, `settings.py` |
+| 13 | Тестирование | `bookings/tests.py` |
 | 14 | Git, ветки, слияние | `GIT_WORKFLOW.md`, история коммитов (`git log --graph`) |
-| 15 | Документация, конфигурация, запуск, демонстрация | этот файл, `.env.example`, `DEMO.md` |
+| 15 | Документация, конфигурация, запуск, демонстрация | этот файл, `DEMO.md` |
 
 ## Структура проекта
 
@@ -91,13 +74,11 @@ bookings/
   filters.py                   формы поиска/фильтров/сортировки списков
   listing.py                   поиск по полям, пагинация
   prefs.py, context_processors.py   сессия и cookies
-  middleware.py                CSP и заголовки безопасности
-  throttle.py                  ограничение попыток входа
   static/bookings/css|js/      стили и клиентский скрипт
   templates/                   base.html, bookings/, panel/, registration/
   management/commands/seed_demo.py   демо-данные
   tests.py                     автотесты
-SECURITY.md  GIT_WORKFLOW.md  DEMO.md  .env.example
+GIT_WORKFLOW.md  DEMO.md
 ```
 
 ## База данных
@@ -123,4 +104,4 @@ SECURITY.md  GIT_WORKFLOW.md  DEMO.md  .env.example
 | `/panel/` | панель администратора (`slots/`, `bookings/`, `users/`) |
 | `/django-admin/` | встроенная админка Django |
 
-Подробнее о защите — в `SECURITY.md`; о порядке работы с Git — в `GIT_WORKFLOW.md`; сценарий показа проекта — в `DEMO.md`.
+О порядке работы с Git — в `GIT_WORKFLOW.md`; сценарий показа проекта — в `DEMO.md`.

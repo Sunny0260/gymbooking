@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{# ОБЩАЯ РАМКА ПАНЕЛИ: меню админа сверху, ниже — содержимое {% block panel %} конкретной страницы (наследование шаблонов в два уровня: base -> base_panel -> страница). #}
 {% block content %}
 <div class="filters" style="margin-bottom:16px">
   <a class="btn small secondary" href="{% url 'panel_dashboard' %}">Обзор</a>

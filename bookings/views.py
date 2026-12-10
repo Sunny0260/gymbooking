@@ -1,3 +1,21 @@
+"""Представления (views) — «контроллеры» Django: принимают запрос и возвращают ответ.
+
+Как работает любой запрос (ЛЗ 1–2):
+    адрес в браузере -> urls.py находит нужную функцию отсюда -> функция берёт данные из БД
+    (через модели) -> передаёт их в шаблон -> шаблон превращается в HTML -> браузер.
+
+Что в этом файле (сверху вниз):
+    1. Помощники: проверки прав (staff_required), определение AJAX-запроса (wants_json).
+    2. Публичная часть: главное меню, расписание, поиск, регистрация, запись и отмена брони.
+    3. Панель администратора: обзор, слоты (CRUD), заявки, пользователи.
+    4. ЛЗ 8: вход с «запомнить меня», корзина в СЕССИИ, тема в COOKIE, демо-страница.
+
+Два способа ответа на действие (ЛЗ 11):
+    - обычная форма (без JavaScript): сделали действие -> показали сообщение -> redirect;
+    - AJAX (fetch из app.js, заголовок X-Requested-With): вместо redirect возвращаем JSON,
+      а JavaScript обновляет только нужный кусок страницы.
+Все действия, которые что-то меняют, принимают только POST (@require_POST) — защита от CSRF.
+"""
 from datetime import datetime
 from functools import wraps
 from urllib.parse import quote, unquote
@@ -22,7 +40,6 @@ from .filters import (
     UserFilterForm, annotate_slots,
 )
 from .forms import RegisterForm, RememberLoginForm, SlotForm
-from . import throttle
 from .listing import paginate
 from .models import Booking, TimeSlot
 from .prefs import (
@@ -36,6 +53,9 @@ User = get_user_model()
 # ---------- helpers ----------
 
 def staff_required(view):
+    """Декоратор: пускает только администраторов (is_staff).
+    Гость -> редирект на страницу входа (@login_required); обычный клиент -> ошибка 403.
+    Применяется к функциям панели: @staff_required."""
     @login_required
     @wraps(view)
     def wrapper(request, *args, **kwargs):
@@ -53,6 +73,8 @@ def wants_json(request):
 
 
 class StaffRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
+    """То же самое, что staff_required, но для классов (CreateView, UpdateView, DeleteView)."""
+
     def test_func(self):
         return self.request.user.is_staff
 
@@ -144,6 +166,8 @@ def search_slots(request):
 
 
 def _parse_last_visit(raw):
+    """Безопасно разбирает дату из cookie. Cookie приходит из браузера и может быть подделана,
+    поэтому при любой ошибке формата возвращаем None, а не падаем."""
     try:
         return datetime.strptime(raw, "%Y-%m-%dT%H:%M") if raw else None
     except ValueError:
@@ -151,6 +175,8 @@ def _parse_last_visit(raw):
 
 
 def register(request):
+    """Регистрация (ЛЗ 7). Одна функция обслуживает и показ формы (GET), и её отправку (POST).
+    form.is_valid() запускает все проверки RegisterForm (пароль, уникальность email и т.д.)."""
     if request.user.is_authenticated:
         return redirect("home")
     form = RegisterForm(request.POST or None)
@@ -165,6 +191,8 @@ def register(request):
 @login_required
 @require_POST
 def book_slot(request, pk):
+    """Запись на слот. @login_required — гостям нельзя; @require_POST — только отправкой формы.
+    Всю логику и проверки делает _try_book(); здесь — только форма ответа (JSON или redirect)."""
     get_object_or_404(TimeSlot, pk=pk)
     level, text = _try_book(request.user, pk, request.POST.get("comment", ""))
     if wants_json(request):
@@ -179,7 +207,12 @@ def book_slot(request, pk):
 
 def _try_book(user, slot_pk, comment=""):
     """Пытается записать пользователя на слот. Возвращает (уровень сообщения, текст).
-    Используется и обычной записью, и оформлением выбранных броней."""
+    Используется и обычной записью, и оформлением выбранных броней.
+
+    Правила: слот существует, открыт и не прошёл; пользователь ещё не записан; есть свободное место.
+    transaction.atomic() + select_for_update() блокируют строку слота на время проверки:
+    если двое одновременно жмут «Записаться» на последнее место, второй увидит, что мест нет.
+    """
     with transaction.atomic():
         slot = TimeSlot.objects.select_for_update().filter(pk=slot_pk).first()
         if slot is None:
@@ -198,6 +231,8 @@ def _try_book(user, slot_pk, comment=""):
 
 @login_required
 def my_bookings(request):
+    """«Мои брони»: только брони текущего пользователя (filter(user=request.user)).
+    select_related("slot") подтягивает слот тем же запросом — иначе был бы лишний запрос на каждую строку."""
     base = Booking.objects.filter(user=request.user).select_related("slot")
     form = MyBookingFilterForm(request.GET)
     page = paginate(request, form.apply(base), per_page=10)
@@ -211,6 +246,8 @@ def my_bookings(request):
 @login_required
 @require_POST
 def cancel_booking(request, pk):
+    """Отмена брони. get_object_or_404(..., user=request.user): чужую бронь найти нельзя -> 404.
+    Так пользователь не может отменить заявку другого человека, подставив чужой номер в адрес."""
     booking = get_object_or_404(Booking, pk=pk, user=request.user)
     if booking.is_active:
         booking.status = Booking.CANCELLED
@@ -231,6 +268,7 @@ def cancel_booking(request, pk):
 
 @staff_required
 def panel_dashboard(request):
+    """Обзор админа: счётчики и последние заявки, ожидающие решения."""
     context = {
         "slots_count": TimeSlot.objects.count(),
         "pending_count": Booking.objects.filter(status=Booking.PENDING).count(),
@@ -243,6 +281,7 @@ def panel_dashboard(request):
 
 @staff_required
 def panel_slots(request):
+    """Список слотов в панели: поиск, фильтры, сортировка и страницы (ЛЗ 10)."""
     form = PanelSlotFilterForm(request.GET)
     page = paginate(request, form.apply(annotate_slots(TimeSlot.objects.all())), per_page=15)
     return render(
@@ -253,6 +292,8 @@ def panel_slots(request):
 
 
 class SlotCreateView(StaffRequiredMixin, CreateView):
+    """CRUD: создание слота (C). CreateView сам показывает форму SlotForm, проверяет и сохраняет."""
+
     model = TimeSlot
     form_class = SlotForm
     template_name = "panel/slot_form.html"
@@ -264,6 +305,8 @@ class SlotCreateView(StaffRequiredMixin, CreateView):
 
 
 class SlotUpdateView(StaffRequiredMixin, UpdateView):
+    """CRUD: изменение слота (U). Та же форма, но уже заполненная данными слота."""
+
     model = TimeSlot
     form_class = SlotForm
     template_name = "panel/slot_form.html"
@@ -275,6 +318,8 @@ class SlotUpdateView(StaffRequiredMixin, UpdateView):
 
 
 class SlotDeleteView(StaffRequiredMixin, DeleteView):
+    """CRUD: удаление слота (D) после страницы подтверждения. Брони на него удалятся каскадом."""
+
     model = TimeSlot
     template_name = "panel/slot_confirm_delete.html"
     success_url = reverse_lazy("panel_slots")
@@ -286,6 +331,7 @@ class SlotDeleteView(StaffRequiredMixin, DeleteView):
 
 @staff_required
 def panel_bookings(request):
+    """Список заявок: поиск по логину/email/занятию, фильтр по статусу и датам, сортировка."""
     form = PanelBookingFilterForm(request.GET)
     page = paginate(request, form.apply(Booking.objects.select_related("user", "slot")), per_page=15)
     return render(
@@ -298,6 +344,8 @@ def panel_bookings(request):
 @staff_required
 @require_POST
 def panel_booking_status(request, pk):
+    """Подтвердить или отклонить заявку. Статус берётся только из разрешённых (confirmed/rejected):
+    всё остальное, что пришло от клиента, отклоняется. Отменённую пользователем заявку менять нельзя."""
     booking = get_object_or_404(Booking, pk=pk)
     new_status = request.POST.get("status")
     if new_status not in (Booking.CONFIRMED, Booking.REJECTED):
@@ -319,6 +367,7 @@ def panel_booking_status(request, pk):
 
 @staff_required
 def panel_users(request):
+    """Список пользователей. annotate(Count(...)) считает активные брони каждого одним запросом."""
     base = User.objects.annotate(
         active_bookings=Count("bookings", filter=Q(bookings__status__in=Booking.ACTIVE_STATUSES))
     )
@@ -334,6 +383,8 @@ def panel_users(request):
 @staff_required
 @require_POST
 def panel_user_toggle(request, pk):
+    """Блокировка/разблокировка (is_active). Нельзя заблокировать себя и суперпользователя.
+    Заблокированный пользователь теряет доступ сразу: Django проверяет is_active на каждом запросе."""
     user = get_object_or_404(User, pk=pk)
     if user == request.user or user.is_superuser:
         messages.error(request, "Этого пользователя нельзя заблокировать.")
@@ -349,6 +400,7 @@ def panel_user_toggle(request, pk):
 @staff_required
 @require_POST
 def panel_user_delete(request, pk):
+    """Удаление пользователя (его брони удаляются каскадом). Себя и суперпользователя удалить нельзя."""
     user = get_object_or_404(User, pk=pk)
     if user == request.user or user.is_superuser:
         messages.error(request, "Этого пользователя нельзя удалить.")
@@ -373,21 +425,7 @@ class RememberLoginView(LoginView):
 
     authentication_form = RememberLoginForm
 
-    def post(self, request, *args, **kwargs):
-        # Защита от подбора пароля: после нескольких неудач вход временно закрыт
-        username = request.POST.get("username", "")
-        if throttle.is_locked(request, username):
-            # пароль даже не проверяем: ответ одинаков, правильный он или нет
-            messages.error(request, "Слишком много неудачных попыток входа. Подождите несколько минут.")
-            return self.render_to_response(self.get_context_data(form=self.get_form_class()(request)), status=429)
-        return super().post(request, *args, **kwargs)
-
-    def form_invalid(self, form):
-        throttle.register_failure(self.request, self.request.POST.get("username", ""))
-        return super().form_invalid(form)
-
     def form_valid(self, form):
-        throttle.reset(self.request, self.request.POST.get("username", ""))
         response = super().form_valid(form)  # здесь пользователь входит, создаётся сессия
         if form.cleaned_data.get("remember_me"):
             self.request.session.set_expiry(REMEMBER_ME_AGE)
@@ -400,6 +438,8 @@ class RememberLoginView(LoginView):
 
 @require_POST
 def cart_add(request, pk):
+    """Положить слот в «Выбранные брони». Хранится в СЕССИИ (на сервере), поэтому работает и для гостя.
+    В сессии лежат только числа — id слотов (сессия хранится в JSON)."""
     slot = get_object_or_404(TimeSlot, pk=pk)
     cart = get_cart(request)
     if not slot.is_active or slot.is_past:
@@ -425,6 +465,7 @@ def cart_add(request, pk):
 
 @require_POST
 def cart_remove(request, pk):
+    """Убрать один слот из выбранных."""
     request.session[CART_KEY] = [i for i in get_cart(request) if i != pk]
     messages.success(request, "Слот убран из выбранных.")
     return redirect("cart")
@@ -432,12 +473,14 @@ def cart_remove(request, pk):
 
 @require_POST
 def cart_clear(request):
+    """Очистить выбранные (удалить ключ из сессии)."""
     request.session.pop(CART_KEY, None)
     messages.success(request, "Список выбранных очищен.")
     return redirect("cart")
 
 
 def cart_view(request):
+    """Страница «Выбранные брони»: по id из сессии достаём слоты из БД."""
     ids = get_cart(request)
     slots = TimeSlot.objects.filter(pk__in=ids)
     return render(request, "bookings/cart.html", {"slots": slots})
@@ -472,6 +515,7 @@ def cart_checkout(request):
 
 @require_POST
 def set_theme(request):
+    """Сохраняет выбранную тему в COOKIE браузера на год. Значение проверяется по списку THEMES."""
     theme = request.POST.get("theme")
     response = redirect(safe_next(request))
     if theme in THEMES:
@@ -485,6 +529,7 @@ def set_theme(request):
 # ---------- Демо-страница: что лежит в сессии и cookies ----------
 
 def session_demo(request):
+    """Демо-страница для защиты ЛЗ 8: показывает, что лежит в сессии и в cookies."""
     session = request.session
     demo_value = request.COOKIES.get(DEMO_COOKIE)
 
@@ -515,6 +560,7 @@ def session_demo(request):
 
 @require_POST
 def session_demo_action(request):
+    """Кнопки демо-страницы: записать заметку в сессию и cookie / удалить её."""
     action = request.POST.get("action")
     response = redirect("session_demo")
 

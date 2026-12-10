@@ -1,4 +1,9 @@
 {% load static %}<!doctype html>
+{% comment %}
+  БАЗОВЫЙ ШАБЛОН (ЛЗ 3): общая «рамка» сайта: шапка с меню, блок сообщений, подключение CSS и JS.
+  Остальные страницы пишут «extends base.html» и заполняют только блоки title и content.
+  Переменная theme приходит из COOKIE через context processor, cart_count — из СЕССИИ.
+{% endcomment %}
 <html lang="ru" data-theme="{{ theme }}">
 <head>
   <meta charset="utf-8">

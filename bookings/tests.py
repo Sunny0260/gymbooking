@@ -1,3 +1,14 @@
+"""Автотесты проекта (ЛЗ 13). Запуск: python manage.py test
+
+Как устроен тест: Django создаёт ВРЕМЕННУЮ пустую базу, тест создаёт нужные данные,
+«нажимает кнопки» через self.client (get/post — как браузер) и проверяет результат (assert...).
+После теста база удаляется, поэтому тесты не трогают ваши настоящие данные.
+
+Что покрыто, по классам: пользовательский сценарий (UserFlowTests), панель администратора
+(AdminPanelTests), сессии и cookies (SessionCartTests, CookieTests, RememberMeTests),
+поиск и страницы (ListingTests), AJAX (AjaxTests), безопасность (SecurityTests),
+граничные случаи (BusinessRuleEdgeTests), команда seed_demo (SeedCommandTests).
+"""
 from datetime import time, timedelta
 from io import StringIO
 
@@ -24,6 +35,8 @@ def make_slot(**kwargs):
 
 
 class UserFlowTests(TestCase):
+    """Главный пользовательский сценарий: регистрация, вход, запись на занятие, отмена, правила мест."""
+
     def setUp(self):
         self.user = User.objects.create_user("ivan", "ivan@example.com", "pass12345")
         self.other = User.objects.create_user("petr", "petr@example.com", "pass12345")
@@ -82,6 +95,8 @@ class UserFlowTests(TestCase):
 
 
 class AdminPanelTests(TestCase):
+    """Панель администратора: доступ только для is_staff, смена статуса заявок, блокировка."""
+
     def setUp(self):
         self.admin = User.objects.create_user("boss", "b@example.com", "pass12345", is_staff=True)
         self.user = User.objects.create_user("ivan", "ivan@example.com", "pass12345")
@@ -254,6 +269,8 @@ class CookieTests(TestCase):
 
 
 class RememberMeTests(TestCase):
+    """«Запомнить меня»: срок жизни сессии 14 дней или до закрытия браузера."""
+
     def setUp(self):
         User.objects.create_user("ivan", "ivan@example.com", "pass12345")
 
@@ -271,6 +288,8 @@ class RememberMeTests(TestCase):
 
 
 class SessionDemoTests(TestCase):
+    """Демо-страница /session-demo/: показ и запись данных сессии и cookies."""
+
     def test_page_opens_for_guest(self):
         resp = self.client.get(reverse("session_demo"))
         self.assertEqual(resp.status_code, 200)
@@ -450,6 +469,19 @@ class ListingTests(TestCase):
 
 
 class StaticAssetsTests(TestCase):
+    """Стили лежат в отдельном статическом файле, а не вшиты в страницу."""
+
+    def test_template_comments_do_not_leak_into_html(self):
+        """Комментарии в шаблонах ({# #}, {% comment %}) не должны попадать в HTML пользователя."""
+        admin = User.objects.create_user("adm", "a@example.com", "pass12345", is_staff=True)
+        self.client.login(username="adm", password="pass12345")
+        for name in ("home", "schedule", "search", "my_bookings", "cart", "panel_dashboard", "panel_slots",
+                     "panel_bookings", "panel_users", "login", "register"):
+            html = self.client.get(reverse(name)).content.decode()
+            self.assertNotIn("{#", html, name)
+            self.assertNotIn("{%", html, name)
+            self.assertNotIn("БАЗОВЫЙ ШАБЛОН", html, name)
+
     def test_css_is_linked_from_static_and_served(self):
         from django.contrib.staticfiles import finders
 
@@ -677,27 +709,7 @@ class SecurityTests(TestCase):
         resp = self.client.post(reverse("login"), {"username": "ivan", "password": "pass12345", "next": "//evil.example.com"})
         self.assertNotIn("evil", resp.url)
 
-    # --- Заголовки и настройки ---
-    def test_security_headers_present(self):
-        resp = self.client.get(reverse("home"))
-        csp = resp.headers["Content-Security-Policy"]
-        for part in ("default-src 'self'", "script-src 'self'", "frame-ancestors 'none'", "object-src 'none'"):
-            self.assertIn(part, csp)
-        self.assertEqual(resp.headers["X-Frame-Options"], "DENY")
-        self.assertEqual(resp.headers["X-Content-Type-Options"], "nosniff")
-        self.assertIn("Permissions-Policy", resp.headers)
-
-    def test_pages_have_no_inline_scripts_or_handlers(self):
-        import re
-
-        self.client.login(username="boss", password="pass12345")
-        Booking.objects.create(user=self.ivan, slot=self.slot)
-        for name in ("home", "schedule", "search", "my_bookings", "panel_dashboard", "panel_slots",
-                     "panel_bookings", "panel_users", "session_demo", "login", "register"):
-            html = self.client.get(reverse(name)).content.decode()
-            self.assertFalse(re.search(r"<script(?![^>]*\bsrc=)", html), name)  # только внешние скрипты
-            self.assertFalse(re.search(r"\bon[a-z]+=\"", html), name)           # нет onclick/onsubmit
-
+    # --- Настройки cookies ---
     def test_session_and_csrf_cookie_flags(self):
         from django.conf import settings
 
@@ -726,40 +738,6 @@ class SecurityTests(TestCase):
         self.client.login(username="ivan", password="pass12345")
         self.client.post(reverse("book_slot", args=[self.slot.pk]), {"comment": "x" * 5000})
         self.assertEqual(len(Booking.objects.get().comment), 200)
-
-
-class LoginThrottleTests(TestCase):
-    def setUp(self):
-        from django.core.cache import cache
-
-        cache.clear()
-        self.user = User.objects.create_user("ivan", "i@example.com", "pass12345")
-
-    def attempt(self, password):
-        return self.client.post(reverse("login"), {"username": "ivan", "password": password})
-
-    def test_lockout_after_too_many_failures_even_with_correct_password(self):
-        for _ in range(5):
-            self.assertEqual(self.attempt("wrong").status_code, 200)
-        resp = self.attempt("pass12345")  # верный пароль, но вход уже закрыт
-        self.assertEqual(resp.status_code, 429)
-        self.assertContains(resp, "Слишком много", status_code=429)
-        self.assertNotIn("_auth_user_id", self.client.session)
-
-    def test_success_resets_counter(self):
-        for _ in range(3):
-            self.attempt("wrong")
-        self.assertEqual(self.attempt("pass12345").status_code, 302)
-        self.client.logout()
-        for _ in range(4):
-            self.assertEqual(self.attempt("wrong").status_code, 200)  # счётчик начался заново
-
-    def test_other_username_is_not_locked(self):
-        User.objects.create_user("petr", "p@example.com", "pass12345")
-        for _ in range(5):
-            self.attempt("wrong")
-        resp = self.client.post(reverse("login"), {"username": "petr", "password": "pass12345"})
-        self.assertEqual(resp.status_code, 302)
 
 
 class BusinessRuleEdgeTests(TestCase):
@@ -903,6 +881,8 @@ class BusinessRuleEdgeTests(TestCase):
 
 
 class SeedCommandTests(TestCase):
+    """Команда manage.py seed_demo: создаёт админа и расписание, не дублирует при повторе."""
+
     def test_seed_creates_admin_and_varied_schedule_and_is_idempotent(self):
         from django.core.management import call_command
 

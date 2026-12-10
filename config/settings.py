@@ -1,44 +1,23 @@
-import os
-from pathlib import Path
+"""Настройки проекта (ЛЗ 1, 4, 7, 8, 12).
 
-from django.core.exceptions import ImproperlyConfigured
+Главное: что подключено (INSTALLED_APPS, MIDDLEWARE), где база данных, как работают сессии и cookies,
+и какие меры безопасности включены.
+"""
+from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def _load_dotenv(path):
-    """Читает необязательный файл .env (строки KEY=VALUE) в os.environ.
-    Значения, уже заданные в окружении, не перезаписываются. Файл .env не попадает в Git."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+# --- Основные настройки безопасности (ЛЗ 12) ---
+# DEBUG=True нужен только для учебного запуска: показывает подробные ошибки.
+# На настоящем сервере его выключают, а SECRET_KEY хранят вне кода.
+DEBUG = True
+SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
-
-_load_dotenv(BASE_DIR / ".env")
-
-
-def env_bool(name, default):
-    return os.environ.get(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
-
-
-# --- Безопасность: настройки берутся из окружения (ЛЗ 12) ---
-# Для учебного запуска «из коробки» DEBUG включён. На боевом сервере задайте DJANGO_DEBUG=0:
-# тогда обязательны собственный SECRET_KEY и список ALLOWED_HOSTS, а cookies и заголовки
-# переключаются в защищённый режим (см. блок в конце файла).
-DEBUG = env_bool("DJANGO_DEBUG", True)
-
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
-if not SECRET_KEY:
-    if not DEBUG:
-        raise ImproperlyConfigured("Задайте переменную окружения DJANGO_SECRET_KEY (см. .env.example).")
-    SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
-
-ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()]
-
+# Подключённые приложения. «bookings» — наше; остальные встроены в Django
+# (admin — админка, auth — пользователи, sessions — сессии, messages — всплывающие сообщения,
+# staticfiles — CSS/JS).
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -49,6 +28,9 @@ INSTALLED_APPS = [
     "bookings",
 ]
 
+# Middleware — цепочка обработчиков, через которую проходит каждый запрос и ответ.
+# Sessions -> сессии, Csrf -> защита от подделки запросов, Authentication -> request.user,
+# XFrameOptions -> запрет показывать сайт во фрейме чужих страниц.
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -57,11 +39,13 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "bookings.middleware.SecurityHeadersMiddleware",
 ]
 
+# Главный файл маршрутов (он подключает bookings/urls.py).
 ROOT_URLCONF = "config.urls"
 
+# Шаблоны (HTML). APP_DIRS=True: Django ищет их в папке templates/ внутри приложений.
+# context_processors — значения, доступные во всех шаблонах (request, user, messages, наши тема и корзина).
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -80,6 +64,7 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+# База данных (ЛЗ 4): файл SQLite db.sqlite3 в корне проекта. Для боевого сервера обычно берут PostgreSQL.
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
@@ -87,6 +72,8 @@ DATABASES = {
     }
 }
 
+# Правила для паролей при регистрации (ЛЗ 7, 12): не похож на логин, не короче 8 символов,
+# не из списка популярных, не только цифры.
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -94,14 +81,17 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
+# Язык интерфейса, часовой пояс (USE_TZ=True — время в БД хранится в UTC, показывается местное).
 LANGUAGE_CODE = "ru"
 TIME_ZONE = "Asia/Almaty"
 USE_I18N = True
 USE_TZ = True
 
+# Статические файлы (CSS, JS): лежат в bookings/static/ и отдаются по адресу /static/.
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Куда отправлять гостя, который открыл закрытую страницу, и куда — после входа и выхода.
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "home"
@@ -120,21 +110,7 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = False  # по умолчанию сессия 
 SESSION_SAVE_EVERY_REQUEST = False       # True продлевало бы сессию при каждом запросе
 CSRF_COOKIE_SAMESITE = "Lax"
 
-# --- Защита от перебора пароля (ЛЗ 12): см. bookings/throttle.py ---
-LOGIN_MAX_ATTEMPTS = 5           # неудачных попыток входа ...
-LOGIN_LOCKOUT_SECONDS = 5 * 60   # ... и вход блокируется на 5 минут (для пары «адрес + логин»)
-
-# --- Защищённый режим для боевого сервера (DJANGO_DEBUG=0) ---
-if not DEBUG:
-    SESSION_COOKIE_SECURE = True               # cookie сессии только по HTTPS
-    CSRF_COOKIE_SECURE = True                  # cookie CSRF только по HTTPS
-    SECURE_SSL_REDIRECT = env_bool("DJANGO_SSL_REDIRECT", True)  # http -> https
-    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 365   # браузер запоминает: сайт только по HTTPS
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-    SECURE_HSTS_PRELOAD = True
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if env_bool("DJANGO_BEHIND_PROXY", False) else None
-
-# Всегда: браузеру запрещено «угадывать» тип файла и показывать сайт во фрейме чужих страниц.
+# Браузеру запрещено «угадывать» тип файла и показывать сайт во фрейме чужих страниц.
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

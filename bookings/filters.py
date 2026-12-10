@@ -4,6 +4,12 @@
 закладки и пролистывать страницы, не теряя условий. Все значения проверяются формой;
 для сортировки допускаются только ключи из белого списка SORTS (в order_by не попадает
 ничего, что пришло из адресной строки).
+
+Как читать файл (ЛЗ 10):
+    1. ListFilterForm — основа: умеет проверить параметры и применить фильтры + сортировку.
+    2. Дальше по одной форме на каждый список: слоты (посетитель и админ), брони (админ и
+       «мои»), пользователи. В каждой: поля формы, словарь SORTS и метод filter().
+    3. Использование во view:   form = ...FilterForm(request.GET);  page = paginate(request, form.apply(queryset))
 """
 from django import forms
 from django.contrib.auth import get_user_model
@@ -22,6 +28,8 @@ User = get_user_model()
 def annotate_slots(queryset):
     """Добавляет к слотам booked_count (занято) и free_count (свободно) одним запросом к БД.
     Без этого на каждой карточке выполнялся бы отдельный запрос."""
+    # annotate = «посчитать в SQL и добавить как поле каждой строке». Count(..., filter=Q(...))
+    # считает только активные брони. Greatest(..., 0) не даёт числу уйти в минус.
     return queryset.annotate(
         booked_count=Count("bookings", filter=Q(bookings__status__in=Booking.ACTIVE_STATUSES))
     ).annotate(free_count=Greatest(F("capacity") - F("booked_count"), Value(0)))
@@ -30,6 +38,8 @@ def annotate_slots(queryset):
 def past_q(prefix=""):
     """Условие «занятие уже прошло» (prefix='slot__' для брони)."""
     now = timezone.localtime()
+    # «Прошло» = дата раньше сегодняшней ИЛИ (дата сегодня И время конца уже наступило).
+    # Q-объекты можно соединять: | это ИЛИ, & это И, ~ это НЕ.
     return Q(**{f"{prefix}date__lt": now.date()}) | Q(
         **{f"{prefix}date": now.date(), f"{prefix}end_time__lte": now.time()}
     )
@@ -42,8 +52,8 @@ def date_input():
 class ListFilterForm(forms.Form):
     """Основа: умеет применять фильтры и сортировку к queryset."""
 
-    SORTS = {}          # ключ -> (подпись в списке, поля для order_by)
-    DEFAULT_SORT = ""
+    SORTS = {}          # ключ -> (подпись в списке, поля для order_by). Это «белый список» сортировок.
+    DEFAULT_SORT = ""   # ключ сортировки, если пользователь ничего не выбрал или прислал мусор
 
     sort = forms.ChoiceField(label="Сортировка", required=False)
 
@@ -54,23 +64,29 @@ class ListFilterForm(forms.Form):
 
     @property
     def current_sort(self):
+        """Выбранная сортировка. Если ключа нет в SORTS (например, подделан в адресе) — берём по умолчанию."""
         value = self.data.get("sort")
         return value if value in self.SORTS else self.DEFAULT_SORT
 
     @property
     def has_filters(self):
+        """Заполнено ли хоть одно поле: нужно для кнопки «Сбросить» и текста «применены условия»."""
         return any(self.data.get(name) for name in self.fields)
 
     def filter(self, queryset):
+        """Переопределяется в каждой форме: сужает queryset по cleaned_data."""
         return queryset
 
     def apply(self, queryset):
         """Фильтры (только если форма корректна) + сортировка."""
-        if self.is_valid():
+        if self.is_valid():  # если есть ошибки (например, неверная дата), фильтры не применяем
             queryset = self.filter(queryset)
+        # В order_by попадают только поля из белого списка SORTS. Последнее поле (pk) делает порядок
+        # однозначным: иначе при одинаковых значениях строки могли бы «прыгать» между страницами.
         return queryset.order_by(*self.SORTS[self.current_sort][1])
 
     def clean(self):
+        """Проверка сразу нескольких полей: «дата по» не раньше «даты с»."""
         cleaned = super().clean()
         start, end = cleaned.get("date_from"), cleaned.get("date_to")
         if start and end and end < start:
